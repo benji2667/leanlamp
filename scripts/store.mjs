@@ -9,6 +9,10 @@ export const TABLE_NAME = 'brain_records';
 const LANCE_LIST_PLACEHOLDER = '\uE000';
 
 export class BrainStore {
+  // Sources included outside the ranked index also need the caller's policy.
+  // Returning null omits a denied source, including from the source list.
+  static readSource(file) { return read(file); }
+
   async upsert() { throw new Error('BrainStore.upsert is not implemented'); }
   async delete() { throw new Error('BrainStore.delete is not implemented'); }
   async search() { throw new Error('BrainStore.search is not implemented'); }

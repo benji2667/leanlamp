@@ -8,7 +8,8 @@
  */
 import { isMainModule } from './is-main.mjs';
 import fs from 'node:fs';
-import { BRAIN_DIR, read, takeFlag, takeOption } from './common.mjs';
+import { BRAIN_DIR, takeFlag, takeOption } from './common.mjs';
+import { BrainStore } from './store.mjs';
 import { getIndexProvider } from './index-provider.mjs';
 import { staleResults, staleBanner } from './retrieval.mjs';
 
@@ -84,7 +85,7 @@ export async function packPrompt(query, opts = {}) {
   }
 
   for (const core of coreFiles(packMode)) {
-    const text = read(core.path).trim();
+    const text = (BrainStore.readSource(core.path) ?? '').trim();
     if (!text) continue;
     const body = core.maxTokens ? limitTokens(text, core.maxTokens) : text;
     const tokens = estimateTokens(body);
