@@ -53,3 +53,20 @@ test('prioritizeAgentPrimerRecords reorders by rank then by score', () => {
   // Then plain code (rank 0)
   assert.equal(sorted[4].id, 'a');
 });
+
+test('packed context reads core files through the same source policy as direct lookups', async (t) => {
+  const { BrainStore, JsonStore } = await import('../scripts/store.mjs');
+  t.mock.method(JsonStore.prototype, 'readRecords', () => []);
+  const previous = BrainStore.readSource;
+  const provider = process.env.BRAIN_INDEX_PROVIDER;
+  t.after(() => {
+    BrainStore.readSource = previous;
+    if (provider === undefined) delete process.env.BRAIN_INDEX_PROVIDER;
+    else process.env.BRAIN_INDEX_PROVIDER = provider;
+  });
+  process.env.BRAIN_INDEX_PROVIDER = 'none';
+  BrainStore.readSource = file => file.endsWith('context_index.md') ? 'approved context' : null;
+  const packed = await mod.packPrompt('sample');
+  assert.match(packed.prompt, /approved context/);
+  assert.ok(!packed.sources.some(row => row.file.endsWith('active_state.md')));
+});

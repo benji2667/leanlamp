@@ -10,11 +10,52 @@ jobs:
   lint:
     name: syntax check
     runs-on: ubuntu-latest
+    outputs:
+      search_only: ${{ steps.scope.outputs.search_only }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Check whether only search changed
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Compare the complete merge tree, including both sides of renames.
+          # An unknown path or missing base keeps the native tests enabled.
+          if ! git diff --quiet --no-renames "$BASE" HEAD -- . \
+            ':(exclude)scripts/brain-ask.mjs' ':(exclude)scripts/brain-pack.mjs' \
+            ':(exclude)scripts/index-provider.mjs' ':(exclude)scripts/retrieval.mjs' ':(exclude)scripts/store.mjs' \
+            ':(exclude)tests/brain-pack-for-agent.test.mjs' ':(exclude)tests/index-provider.test.mjs' \
+            ':(exclude)tests/retrieval.test.mjs' ':(exclude)package-lock.json' ':(exclude).github/workflows/ci.yml'
+          then exit 0; fi
+          node <<'NODE'
+          const {execFileSync} = require('node:child_process');
+          const read = (rev, path) => execFileSync('git', ['show', rev + ':' + path], {encoding: 'utf8'});
+          // The Swift build uses package.json, never the optional LanceDB binaries.
+          function inputs(rev) {
+            const lock = JSON.parse(read(rev, 'package-lock.json'));
+            for (const [key, pkg] of Object.entries(lock.packages)) {
+              if (key.startsWith('node_modules/@lancedb/lancedb-') && pkg.optional) delete lock.packages[key];
+            }
+            const workflow = read(rev, '.github/workflows/ci.yml');
+            const app = workflow.match(/^  companion-macos:\n([\s\S]*)/m);
+            if (!app) throw Error('Cannot locate native job');
+            // Only the scheduling guard is independent of the native build.
+            const guard = "    needs: lint\n    if: always() && !cancelled() && needs.lint.outputs.search_only != 'true'\n";
+            const native = app[1].startsWith(guard) ? app[1].slice(guard.length) : app[1];
+            return JSON.stringify([lock, workflow.split('\njobs:')[0], native]);
+          }
+          try {
+            if (inputs(process.env.BASE) === inputs('HEAD'))
+              require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT, 'search_only=true\n');
+          } catch {
+            console.log('Could not establish search-only scope. Running all checks.');
+          }
+          NODE
       - name: Check all .mjs scripts parse
         run: |
           set -e
@@ -162,6 +203,8 @@ jobs:
           grep -q "project-brain x route" .claude/settings.json
 
   companion-macos:
+    needs: lint
+    if: always() && !cancelled() && needs.lint.outputs.search_only != 'true'
     name: companion app (macOS)
     # the notch app: its self-test decodes the engine's real state file
     # (companion/Tests/Fixtures, kept current by tests/state-contract.test.mjs),

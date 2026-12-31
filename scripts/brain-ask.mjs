@@ -9,7 +9,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ROOT, BRAIN_DIR, read, isFastMode } from './common.mjs';
+import { ROOT, BRAIN_DIR, isFastMode } from './common.mjs';
+import { BrainStore } from './store.mjs';
 import { getIndexProvider } from './index-provider.mjs';
 import { looksArchitecturalQuery } from './retrieval.mjs';
 
@@ -75,7 +76,11 @@ if (decision.route === 'file') {
     console.error(`File not found: ${decision.target}`);
     process.exit(1);
   }
-  const body = read(filePath);
+  const body = BrainStore.readSource(filePath);
+  if (body === null) {
+    console.error('File outside the search scope.');
+    process.exit(1);
+  }
   if (flags.has('--json')) console.log(JSON.stringify({ route: 'file', file: decision.target, content: body }, null, 2));
   else console.log(body);
   process.exit(0);
